@@ -1,0 +1,268 @@
+openapi: 3.0.0
+info:
+  title: Superstore Agent Frontend API
+  version: 1.0.0
+  description: API definitions for the Superstore Agent Frontend UI to interact with the backend agent.
+
+paths:
+  /api/customer/chat:
+    post:
+      summary: Send a message to the customer agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message:
+                  type: string
+                  description: The customer's message.
+                conversationId:
+                  type: string
+                  description: Optional ID of an ongoing conversation to resume.
+              required:
+                - message
+      responses:
+        '200':
+          description: Agent's response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  response:
+                    type: string
+                    description: The agent's textual response.
+                  conversationId:
+                    type: string
+                    description: The ID of the conversation.
+                  timestamp:
+                    type: string
+                    format: date-time
+                    description: Timestamp of the agent's response.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/customer/history/{userId}:
+    get:
+      summary: Retrieve customer chat history
+      parameters:
+        - in: path
+          name: userId
+          schema:
+            type: string
+          required: true
+          description: The ID of the customer to retrieve history for.
+      responses:
+        '200':
+          description: List of customer conversations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Conversation'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/chat:
+    post:
+      summary: Send a message to the admin agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message:
+                  type: string
+                  description: The admin's message.
+                conversationId:
+                  type: string
+                  description: Optional ID of an ongoing conversation to resume.
+              required:
+                - message
+      responses:
+        '200':
+          description: Agent's response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  response:
+                    type: string
+                    description: The agent's textual response.
+                  conversationId:
+                    type: string
+                    description: The ID of the conversation.
+                  timestamp:
+                    type: string
+                    format: date-time
+                    description: Timestamp of the agent's response.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/upload:
+    post:
+      summary: Upload product data (CSV or JSON)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: CSV or JSON file containing product data.
+              required:
+                - file
+      responses:
+        '200':
+          description: File upload successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: "File uploaded successfully."
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/history/{adminId}:
+    get:
+      summary: Retrieve admin chat history
+      parameters:
+        - in: path
+          name: adminId
+          schema:
+            type: string
+          required: true
+          description: The ID of the administrator to retrieve history for.
+      responses:
+        '200':
+          description: List of admin conversations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Conversation'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/reset:
+    post:
+      summary: Reset product data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm:
+                  type: boolean
+                  description: Confirmation flag to perform the reset.
+                  default: false
+      responses:
+        '200':
+          description: Data reset successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: "Product data reset successfully."
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+components:
+  schemas:
+    Message:
+      type: object
+      properties:
+        sender:
+          type: string
+          description: Who sent the message (User or Agent).
+        content:
+          type: string
+          description: The text content of the message.
+        timestamp:
+          type: string
+          format: date-time
+          description: Timestamp of the message.
+      required:
+        - sender
+        - content
+        - timestamp
+    Conversation:
+      type: object
+      properties:
+        conversationId:
+          type: string
+          description: Unique identifier for the conversation.
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+      required:
+        - conversationId
+        - messages
+
+  responses:
+    BadRequest:
+      description: Bad request, e.g., invalid input
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: "Invalid message format."
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: "User history not found."
+    ServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: "An unexpected error occurred."
