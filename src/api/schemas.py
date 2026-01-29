@@ -7,21 +7,23 @@ from typing import Optional, List
 
 class UserRegisterRequest(BaseModel):
     """User registration request"""
-    email: EmailStr
+    name: str
     password: str
     role: str  # 'customer' or 'admin'
+    email: Optional[EmailStr] = None
 
 
 class UserLoginRequest(BaseModel):
     """User login request"""
-    email: EmailStr
+    identifier: str  # Can be name or email
     password: str
 
 
 class UserResponse(BaseModel):
     """User response model"""
     user_id: int
-    email: str
+    name: str
+    email: Optional[str] = None
     role: str
 
 
@@ -30,6 +32,7 @@ class AuthResponse(BaseModel):
     success: bool
     message: str
     user_id: Optional[int] = None
+    name: Optional[str] = None
     email: Optional[str] = None
     role: Optional[str] = None
     token: Optional[str] = None

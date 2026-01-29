@@ -1,6 +1,7 @@
 """
 Authentication module for user login/register and session management
 """
+import bcrypt
 import hashlib
 import json
 from src.database import get_session
@@ -8,40 +9,56 @@ from src.models import User, UserSession
 
 
 def hash_password(password: str) -> str:
-    """Hash password using SHA-256"""
-    return hashlib.sha256(password.encode()).hexdigest()
+    """Hash password using bcrypt (fast and secure)"""
+    salt = bcrypt.gensalt(rounds=10)  # 10 rounds is fast yet secure
+    return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    """Verify if password matches the hash"""
-    return hash_password(password) == password_hash
+    """
+    Verify if password matches the hash (optimized with backward compatibility)
+    Supports both bcrypt (new) and SHA-256 (legacy)
+    """
+    try:
+        # Check if it's a bcrypt hash (starts with $2b$ or $2a$ or $2y$)
+        if password_hash.startswith('$2'):
+            return bcrypt.checkpw(password.encode('utf-8'), password_hash.encode('utf-8'))
+        else:
+            # Legacy SHA-256 hash
+            sha256_hash = hashlib.sha256(password.encode()).hexdigest()
+            return sha256_hash == password_hash
+    except Exception:
+        return False
 
 
-def register_user(email: str, password: str, role: str) -> dict:
+def register_user(name: str, password: str, role: str, email: str = None) -> dict:
     """
     Register a new user
     Args:
-        email: User email
+        name: User name (required)
         password: User password (will be hashed)
         role: 'customer' or 'admin'
+        email: User email (optional)
     
     Returns:
         dict with success status and message
     """
     db_session = get_session()
     try:
-        # Check if user already exists
-        existing_user = db_session.query(User).filter(User.email == email).first()
-        if existing_user:
-            return {
-                "success": False,
-                "message": f"User with email '{email}' already exists. Please login instead.",
-                "user_id": None
-            }
+        # Check if user with same email already exists (if email provided)
+        if email:
+            existing_user = db_session.query(User).filter(User.email == email).first()
+            if existing_user:
+                return {
+                    "success": False,
+                    "message": f"User with email '{email}' already exists. Please login instead.",
+                    "user_id": None
+                }
         
         # Create new user
         password_hash = hash_password(password)
         new_user = User(
+            name=name,
             email=email,
             password_hash=password_hash,
             role=role
@@ -51,8 +68,9 @@ def register_user(email: str, password: str, role: str) -> dict:
         
         return {
             "success": True,
-            "message": f"Registration successful! Welcome {email} [SUCCESS]",
+            "message": f"Registration successful! Welcome {name} [SUCCESS]",
             "user_id": new_user.user_id,
+            "name": name,
             "email": email,
             "role": role
         }
@@ -67,11 +85,11 @@ def register_user(email: str, password: str, role: str) -> dict:
         db_session.close()
 
 
-def login_user(email: str, password: str) -> dict:
+def login_user(identifier: str, password: str) -> dict:
     """
     Login a user
     Args:
-        email: User email
+        identifier: User name or email
         password: User password (will be hashed and verified)
     
     Returns:
@@ -79,7 +97,10 @@ def login_user(email: str, password: str) -> dict:
     """
     db_session = get_session()
     try:
-        user = db_session.query(User).filter(User.email == email).first()
+        # Try to find user by email first, then by name
+        user = db_session.query(User).filter(
+            (User.email == identifier) | (User.name == identifier)
+        ).first()
         
         if not user:
             return {
@@ -97,8 +118,9 @@ def login_user(email: str, password: str) -> dict:
         
         return {
             "success": True,
-            "message": f"Welcome back {email}! 👋",
+            "message": f"Welcome back {user.name}! 👋",
             "user_id": user.user_id,
+            "name": user.name,
             "email": user.email,
             "role": user.role
         }

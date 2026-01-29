@@ -121,6 +121,100 @@ def show_stats():
         db_session.close()
 
 
+def reset_database(reset_type: str) -> dict:
+    """
+    Reset database based on type - API-friendly version
+    
+    Args:
+        reset_type: 'all', 'customers', or 'admins'
+    
+    Returns:
+        dict with success, message, and deleted_count
+    """
+    db_session = get_session()
+    try:
+        deleted_count = 0
+        
+        if reset_type == "all":
+            # Count before deletion
+            user_count = db_session.query(User).count()
+            session_count = db_session.query(UserSession).count()
+            
+            # Delete all sessions first
+            db_session.query(UserSession).delete()
+            
+            # Delete all users
+            db_session.query(User).delete()
+            
+            deleted_count = user_count
+            db_session.commit()
+            
+            return {
+                "success": True,
+                "message": f"All accounts deleted successfully. Removed {user_count} users and {session_count} sessions.",
+                "deleted_count": deleted_count
+            }
+        
+        elif reset_type == "customers":
+            # Get customer user IDs
+            customer_ids = [u.user_id for u in db_session.query(User).filter(User.role == "customer").all()]
+            
+            # Delete sessions for customers
+            session_count = db_session.query(UserSession).filter(
+                UserSession.user_id.in_(customer_ids)
+            ).delete(synchronize_session=False)
+            
+            # Delete customer users
+            customer_count = db_session.query(User).filter(User.role == "customer").delete()
+            
+            deleted_count = customer_count
+            db_session.commit()
+            
+            return {
+                "success": True,
+                "message": f"Customer accounts deleted successfully. Removed {customer_count} customers and {session_count} sessions.",
+                "deleted_count": deleted_count
+            }
+        
+        elif reset_type == "admins":
+            # Get admin user IDs
+            admin_ids = [u.user_id for u in db_session.query(User).filter(User.role == "admin").all()]
+            
+            # Delete sessions for admins
+            session_count = db_session.query(UserSession).filter(
+                UserSession.user_id.in_(admin_ids)
+            ).delete(synchronize_session=False)
+            
+            # Delete admin users
+            admin_count = db_session.query(User).filter(User.role == "admin").delete()
+            
+            deleted_count = admin_count
+            db_session.commit()
+            
+            return {
+                "success": True,
+                "message": f"Admin accounts deleted successfully. Removed {admin_count} admins and {session_count} sessions.",
+                "deleted_count": deleted_count
+            }
+        
+        else:
+            return {
+                "success": False,
+                "message": f"Invalid reset type: {reset_type}. Must be 'all', 'customers', or 'admins'.",
+                "deleted_count": 0
+            }
+    
+    except Exception as e:
+        db_session.rollback()
+        return {
+            "success": False,
+            "message": f"Error during reset: {str(e)}",
+            "deleted_count": 0
+        }
+    finally:
+        db_session.close()
+
+
 def main():
     """Main menu - ADMIN ONLY"""
     # Initialize database first

@@ -1,18 +1,22 @@
 """
-Chat routes
+Chat routes for customer interactions.
 """
+
 from fastapi import APIRouter, HTTPException, status, WebSocket, WebSocketDisconnect, Depends, Header
-from src.database import get_session
+from sqlalchemy.orm import Session
+from jose import JWTError, jwt
+
+from src.database import get_db
 from src.models import UserSession
 from src.api.schemas import ChatMessageRequest, ChatMessageResponse, SessionHistoryResponse
-from jose import JWTError, jwt
-import asyncio
+from src.agents.customer import get_customer_response
+from src.config import config
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
-# Secret key for JWT (must match auth.py)
-SECRET_KEY = "your-secret-key-change-in-production"
-ALGORITHM = "HS256"
+# JWT Configuration
+SECRET_KEY = config.JWT_SECRET_KEY
+ALGORITHM = config.JWT_ALGORITHM
 
 # Store active WebSocket connections
 class ConnectionManager:
@@ -72,10 +76,14 @@ def extract_user_from_token(authorization: str = Header(None)):
 
 
 @router.post("/send", response_model=ChatMessageResponse)
-async def send_message(request: ChatMessageRequest, user_info = Depends(extract_user_from_token)):
+async def send_message(
+    request: ChatMessageRequest, 
+    user_info = Depends(extract_user_from_token),
+    db_session: Session = Depends(get_db)
+):
     """Send a chat message and get AI response"""
     try:
-        db_session = get_session()
+        print(f"[CHAT] Received message from user {user_info['user_id']}: {request.message[:50]}...")
         
         # Get session
         session_record = db_session.query(UserSession).filter(
@@ -92,39 +100,45 @@ async def send_message(request: ChatMessageRequest, user_info = Depends(extract_
         messages = session_record.conversation_history or []
         messages.append({"role": "user", "content": request.message})
         
-        # TODO: Process with AI agent and get response
-        # For now, return instant placeholder response
-        ai_response = "Hello! I'm the Superstore Agent. How can I help you today? (AI integration coming soon)"
+        # Process with AI agent - send only last 5 messages as context (excluding current)
+        history_for_context = messages[:-1]  # Exclude current message
+        recent_context = history_for_context[-5:] if len(history_for_context) > 5 else history_for_context
         
-        # Add a slight delay to simulate thinking (optional)
-        await asyncio.sleep(0.5)
+        print(f"[CHAT] Calling agent with {len(recent_context)} context messages...")
+        ai_response = await get_customer_response(request.message, recent_context)
+        print(f"[CHAT] Agent response received: {ai_response[:100]}...")
         
         messages.append({"role": "assistant", "content": ai_response})
         
         # Save messages
         session_record.conversation_history = messages
         db_session.commit()
-        db_session.close()
         
         return ChatMessageResponse(
             response=ai_response,
             session_id=request.session_id
         )
     
+    except HTTPException:
+        raise
     except Exception as e:
-        print(f"Error in send_message: {str(e)}")
+        print(f"[ERROR] Error in send_message: {str(e)}")
+        import traceback
+        traceback.print_exc()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+            detail=f"Chat error: {str(e)}"
         )
 
 
 @router.get("/history/{session_id}", response_model=SessionHistoryResponse)
-async def get_chat_history(session_id: str, user_info = Depends(extract_user_from_token)):
+async def get_chat_history(
+    session_id: str, 
+    user_info = Depends(extract_user_from_token),
+    db_session: Session = Depends(get_db)
+):
     """Get chat history for a session"""
     try:
-        db_session = get_session()
-        
         session_record = db_session.query(UserSession).filter(
             UserSession.session_id == session_id
         ).first()
@@ -135,13 +149,13 @@ async def get_chat_history(session_id: str, user_info = Depends(extract_user_fro
                 detail="Session not found"
             )
         
-        db_session.close()
-        
         return SessionHistoryResponse(
             session_id=session_id,
             history=session_record.conversation_history or []
         )
     
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"Error in get_chat_history: {str(e)}")
         raise HTTPException(
@@ -176,6 +190,83 @@ async def create_new_session(user_info = Depends(extract_user_from_token)):
     
     except Exception as e:
         print(f"Error in create_new_session: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+
+@router.get("/sessions")
+async def get_user_sessions(
+    user_info = Depends(extract_user_from_token),
+    db_session: Session = Depends(get_db)
+):
+    """Get all chat sessions for the current user"""
+    try:
+        sessions = db_session.query(UserSession).filter(
+            UserSession.user_id == user_info["user_id"]
+        ).order_by(UserSession.updated_at.desc()).all()
+        
+        sessions_list = []
+        for session in sessions:
+            # Get first user message as preview
+            preview = "New Chat"
+            if session.conversation_history:
+                for msg in session.conversation_history:
+                    if msg.get("role") == "user":
+                        preview = msg.get("content", "New Chat")[:50]
+                        if len(msg.get("content", "")) > 50:
+                            preview += "..."
+                        break
+            
+            sessions_list.append({
+                "session_id": session.session_id,
+                "preview": preview,
+                "updated_at": session.updated_at.isoformat() if session.updated_at else None,
+                "message_count": len(session.conversation_history) if session.conversation_history else 0
+            })
+        
+        return {"sessions": sessions_list}
+    
+    except Exception as e:
+        print(f"Error in get_user_sessions: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+
+@router.delete("/session/{session_id}")
+async def delete_session(
+    session_id: str,
+    user_info = Depends(extract_user_from_token),
+    db_session: Session = Depends(get_db)
+):
+    """Delete a chat session"""
+    try:
+        session_record = db_session.query(UserSession).filter(
+            UserSession.session_id == session_id,
+            UserSession.user_id == user_info["user_id"]
+        ).first()
+        
+        if not session_record:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Session not found"
+            )
+        
+        db_session.delete(session_record)
+        db_session.commit()
+        
+        return {
+            "success": True,
+            "message": "Session deleted successfully"
+        }
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error in delete_session: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e)

@@ -48,8 +48,9 @@ class User(Base):
     __tablename__ = 'users'
 
     user_id = Column(Integer, primary_key=True, autoincrement=True)
-    email = Column(String(255), unique=True, nullable=False, index=True)
-    password_hash = Column(String(255), nullable=False)
+    name = Column(String(255), nullable=False, index=True)
+    email = Column(String(255), unique=True, nullable=True, index=True)  # Optional for customers
+    password_hash = Column(String(255), nullable=False)  # Supports bcrypt (60 chars) and legacy SHA-256
     role = Column(String(20), nullable=False)  # 'customer' or 'admin'
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
@@ -57,6 +58,7 @@ class User(Base):
     def to_dict(self):
         return {
             "user_id": self.user_id,
+            "name": self.name,
             "email": self.email,
             "role": self.role,
             "created_at": self.created_at,
